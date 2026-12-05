@@ -364,6 +364,22 @@ def render(data, kind, i, region, subtitle, path):
     Image.open(buf).convert("RGB").save(path, "WEBP", quality=82, method=4)
 
 
+def thumbnail(data, kind, i, region, path, width=200):
+    """Small map without labels or legend, for the day picker."""
+    from PIL import Image
+
+    lon0, lat0, lon1, lat1 = region["bbox"]
+    lons, lats = data["lons"], data["lats"]
+    sl = (slice(np.searchsorted(lats, lat0), np.searchsorted(lats, lat1)),
+          slice(np.searchsorted(lons, lon0), np.searchsorted(lons, lon1)))
+    img = np.flipud(compose(data, kind, i, sl))  # north up
+    aspect = 1 / np.cos(np.deg2rad((lat0 + lat1) / 2))
+    height = int(round(width * (lat1 - lat0) / (lon1 - lon0) * aspect))
+    im = Image.fromarray((img * 255).astype(np.uint8)).resize((width, height), Image.LANCZOS)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    im.save(path, "WEBP", quality=72, method=4)
+
+
 def build_site(data: dict, run: dt.datetime, resol: str, out: Path):
     tmp = out.with_name(out.name + ".tmp")
     if tmp.exists():
@@ -381,6 +397,7 @@ def build_site(data: dict, run: dt.datetime, resol: str, out: Path):
                 hours = (dt.datetime.combine(day, dt.time(), UTC) + dt.timedelta(days=1) - run)
                 sub += f"  ·  ECMWF {run:%d %b %Hz} +{int(hours.total_seconds() // 3600)}h"
                 render(data, kind, i, region, sub, tmp / key / f"{kind}_{i:02d}.webp")
+                thumbnail(data, kind, i, region, tmp / key / f"t_{kind}_{i:02d}.webp")
         log.info("Rendered region %s", key)
     index = {
         "run": run.isoformat(),
@@ -389,6 +406,7 @@ def build_site(data: dict, run: dt.datetime, resol: str, out: Path):
         "days": [d.isoformat() for d in data["days"]],
         "kinds": kinds,
         "ext": "webp",
+        "thumbs": True,
         "regions": [{"key": k, "name": r["name"]} for k, r in config.REGIONS.items()],
     }
     (tmp / "index.json").write_text(json.dumps(index, indent=1))
