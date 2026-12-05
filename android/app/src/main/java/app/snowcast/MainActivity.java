@@ -1,6 +1,7 @@
 package app.snowcast;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
@@ -8,6 +9,11 @@ import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
+import java.net.HttpURLConnection;
+import java.net.URL;
 
 /** Thin wrapper that shows the Snowcast web app full screen. */
 public class MainActivity extends Activity {
@@ -38,6 +44,43 @@ public class MainActivity extends Activity {
         setContentView(web);
         if (saved != null) web.restoreState(saved);
         else web.loadUrl(BuildConfig.APP_URL);
+        checkForUpdate();
+    }
+
+    /**
+     * Asks GitHub for the latest release's version.json. If it is newer than this build,
+     * offers to download the new APK (installs over this one; settings are kept).
+     */
+    private void checkForUpdate() {
+        new Thread(() -> {
+            try {
+                HttpURLConnection c = (HttpURLConnection) new URL(BuildConfig.UPDATE_URL + "version.json").openConnection();
+                c.setConnectTimeout(8000);
+                c.setReadTimeout(8000);
+                c.setInstanceFollowRedirects(true);
+                if (c.getResponseCode() != 200) return;
+                StringBuilder sb = new StringBuilder();
+                try (BufferedReader r = new BufferedReader(new InputStreamReader(c.getInputStream()))) {
+                    String line;
+                    while ((line = r.readLine()) != null) sb.append(line);
+                }
+                int latest = new org.json.JSONObject(sb.toString()).getInt("versionCode");
+                if (latest > BuildConfig.VERSION_CODE) runOnUiThread(this::offerUpdate);
+            } catch (Exception ignored) {
+                // offline or no release yet: try again next launch
+            }
+        }).start();
+    }
+
+    private void offerUpdate() {
+        if (isFinishing()) return;
+        new AlertDialog.Builder(this)
+                .setTitle("Update available")
+                .setMessage("A new version of Snowcast is available. Download and install it now?")
+                .setPositiveButton("Update", (d, w) -> startActivity(
+                        new Intent(Intent.ACTION_VIEW, Uri.parse(BuildConfig.UPDATE_URL + "snowcast.apk"))))
+                .setNegativeButton("Later", null)
+                .show();
     }
 
     @Override
