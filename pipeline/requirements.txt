@@ -1,0 +1,7 @@
+ecmwf-opendata>=0.3.35
+eccodes
+cfgrib
+xarray
+scipy
+numpy
+matplotlib
