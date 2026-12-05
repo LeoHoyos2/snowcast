@@ -22,7 +22,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 60
     environment:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}
@@ -37,6 +37,17 @@ jobs:
 
       - name: Install
         run: pip install -r pipeline/requirements.txt
+
+      # High-resolution terrain (Copernicus DEM), built once and then cached
+      - uses: actions/cache@v4
+        id: dem
+        with:
+          path: pipeline/assets/dem.npz
+          key: dem-${{ hashFiles('pipeline/terrain.py') }}-v1
+      - name: Build terrain
+        if: steps.dem.outputs.cache-hit != 'true'
+        working-directory: pipeline
+        run: python terrain.py
 
       - name: Download forecast and render maps
         working-directory: pipeline
