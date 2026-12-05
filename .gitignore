@@ -1,0 +1,9 @@
+site/data/
+site/data.tmp/
+pipeline/*.grib2
+pipeline/*.idx
+__pycache__/
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
