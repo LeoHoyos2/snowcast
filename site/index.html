@@ -55,7 +55,7 @@ const save = () => { try { localStorage.setItem("snowcast", JSON.stringify(state
 
 const $ = (id) => document.getElementById(id);
 const src = (k = state.kind, r = state.region, d = state.day) =>
-  `data/${r}/${k}_${String(d).padStart(2, "0")}.png?v=${encodeURIComponent(idx.run)}`;
+  `data/${r}/${k}_${String(d).padStart(2, "0")}.${idx.ext || "png"}?v=${encodeURIComponent(idx.run)}`;
 
 function chips(el, items, current, onPick) {
   el.innerHTML = "";
@@ -115,7 +115,7 @@ async function load() {
   if (state.lastRun !== idx.run) { state.day = first; state.lastRun = idx.run; }
   state.day = Math.min(state.day, idx.days.length - 1);
   const run = new Date(idx.run);
-  $("info").textContent = `ECMWF IFS ${idx.resolution.replace("0p", "0.")}° · run ${run.toLocaleString(undefined,
+  $("info").textContent = `ECMWF IFS ${idx.resolution.replace("0p", "0.")}°, downscaled to ~500 m terrain · run ${run.toLocaleString(undefined,
     { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "UTC" })} UTC · ` +
     `updated ${new Date(idx.generated).toLocaleString()}`;
   const gh = location.hostname.match(/^([^.]+)\.github\.io$/);
