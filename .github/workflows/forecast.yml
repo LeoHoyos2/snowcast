@@ -1,0 +1,63 @@
+name: Daily snow forecast
+
+on:
+  schedule:
+    # ECMWF 00z at 0.1° is usually complete around 09:00 UTC; second slot is a retry.
+    - cron: "20 9 * * *"
+    - cron: "50 10 * * *"
+    # 12z run, for an evening update
+    - cron: "20 21 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+  actions: write   # used to keep the schedule alive (see last step)
+
+concurrency:
+  group: forecast
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: pipeline/requirements.txt
+
+      - name: Install
+        run: pip install -r pipeline/requirements.txt
+
+      - name: Download forecast and render maps
+        working-directory: pipeline
+        run: |
+          for i in 1 2 3; do
+            python snowcast.py --out ../site/data && break
+            echo "Attempt $i failed, waiting 10 minutes"; sleep 600
+          done
+          test -f ../site/data/index.json
+
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deploy
+        uses: actions/deploy-pages@v4
+
+      # GitHub pauses scheduled workflows in public repos after 60 days without commits.
+      # Re-enabling the workflow through the API resets that timer.
+      - name: Keep schedule alive
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/forecast.yml/enable" || true
