@@ -21,7 +21,7 @@
     border-radius:999px; padding:6px 12px; white-space:nowrap; cursor:pointer; }
   button.on { background:var(--accent); border-color:var(--accent); color:#06223b; font-weight:600; }
   #kinds button { flex:1; }
-  main { padding:8px 0 calc(env(safe-area-inset-bottom) + 90px); }
+  main { padding:8px 0 calc(env(safe-area-inset-bottom) + var(--daysh, 90px)); }
   #mapwrap { width:100%; overflow:auto; touch-action:pan-x pan-y pinch-zoom; background:#fff; }
   #map { display:block; width:100%; height:auto; }
   #days { padding:10px; position:fixed; left:0; right:0; bottom:0; background:var(--panel);
@@ -29,6 +29,9 @@
   #days button { display:flex; flex-direction:column; align-items:center; border-radius:12px;
     padding:6px 10px; min-width:56px; line-height:1.15; }
   #days small { color:var(--mute); font-size:12px; }
+  #days img { display:block; width:92px; height:auto; border-radius:6px; margin:2px 0 4px;
+    background:#e9e8e3; }
+  #days.thumbs button { padding:4px 4px 6px; }
   #days button.on small { color:#06223b; }
   footer { color:var(--mute); font-size:12px; padding:10px 12px 14px; }
   .msg { padding:40px 16px; text-align:center; color:var(--mute); }
@@ -57,6 +60,9 @@ const $ = (id) => document.getElementById(id);
 const src = (k = state.kind, r = state.region, d = state.day) =>
   `data/${r}/${k}_${String(d).padStart(2, "0")}.${idx.ext || "png"}?v=${encodeURIComponent(idx.run)}`;
 
+const thumb = (d) =>
+  `data/${state.region}/t_${state.kind}_${String(d).padStart(2, "0")}.${idx.ext || "png"}?v=${encodeURIComponent(idx.run)}`;
+
 function chips(el, items, current, onPick) {
   el.innerHTML = "";
   for (const it of items) {
@@ -78,8 +84,12 @@ function draw() {
   const today = new Date().toISOString().slice(0, 10);
   chips($("days"), idx.days.map((d, i) => {
     const dt = new Date(d + "T12:00:00Z");
-    return { key: i, html: `${d === today ? "Today" : fmt.format(dt)}<small>${fmtD.format(dt)}</small>` };
+    const label = `${d === today ? "Today" : fmt.format(dt)}<small>${fmtD.format(dt)}</small>`;
+    const th = idx.thumbs ? `<img loading="lazy" alt="" src="${thumb(i)}">` : "";
+    return { key: i, html: th + label };
   }), state.day, d => { state.day = d; draw(); });
+  $("days").classList.toggle("thumbs", !!idx.thumbs);
+  document.documentElement.style.setProperty("--daysh", $("days").offsetHeight + 10 + "px");
   $("days").children[state.day]?.scrollIntoView({ inline: "center", block: "nearest" });
   $("map").src = src();
   // warm the cache for neighbouring days
