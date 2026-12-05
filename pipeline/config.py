@@ -6,6 +6,18 @@ FALLBACK_RESOLUTION = "0p25"
 SOURCE = "ecmwf"  # or "aws", "azure", "google" (mirrors)
 
 MAX_DAYS = 10  # how many forecast days to render
+STEP_HOURS = 6  # time resolution used to split precipitation into snow and rain
+
+# --- downscaling onto the high-resolution terrain (see terrain.py)
+DEM_BBOX = (4.0, 43.0, 17.0, 49.0)
+DEM_RES = 0.005  # degrees (~500 m)
+# Snow falls this far below the 0 °C level; the snow/rain mix spans SNOWLINE_WIDTH around it
+SNOWLINE_BELOW_FREEZING = 300.0  # m
+SNOWLINE_WIDTH = 200.0  # m
+# Extra precipitation per 1000 m the real terrain sticks out above the smoothed model terrain
+OROGRAPHIC_GAIN = 0.4
+# Snow-to-liquid ratio rises from SNOW_RATIO at the snow line to SNOW_RATIO_HIGH 1500 m above it
+SNOW_RATIO_HIGH = 15.0
 
 # Snow-to-liquid ratio: 1 mm of water -> SNOW_RATIO/10 cm of snow (10:1 is the classic rule)
 SNOW_RATIO = 10.0

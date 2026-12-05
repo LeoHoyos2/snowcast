@@ -5,3 +5,5 @@ xarray
 scipy
 numpy
 matplotlib
+pillow
+rasterio
