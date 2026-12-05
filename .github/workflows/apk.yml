@@ -31,10 +31,15 @@ jobs:
           owner=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
           repo="${{ github.event.repository.name }}"
           echo "url=https://${owner}.github.io/${repo}/" >> "$GITHUB_OUTPUT"
+          echo "update=https://github.com/${{ github.repository }}/releases/download/app/" >> "$GITHUB_OUTPUT"
 
       - name: Build APK
         working-directory: android
-        run: gradle assembleRelease -PappUrl="${{ steps.url.outputs.url }}" --no-daemon
+        run: >
+          gradle assembleRelease --no-daemon
+          -PappUrl="${{ steps.url.outputs.url }}"
+          -PupdateUrl="${{ steps.url.outputs.update }}"
+          -PversionCode=${{ github.run_number }}
 
       - name: Publish as release "app"
         env:
@@ -43,4 +48,7 @@ jobs:
           cp android/app/build/outputs/apk/release/app-release.apk snowcast.apk
           gh release view app >/dev/null 2>&1 || gh release create app --title "Snowcast Android app" \
             --notes "Install snowcast.apk on your phone. Loads ${{ steps.url.outputs.url }}"
+          echo '{"versionCode": ${{ github.run_number }}}' > version.json
+          # APK first, then version.json, so apps never see a version without its APK
           gh release upload app snowcast.apk --clobber
+          gh release upload app version.json --clobber
