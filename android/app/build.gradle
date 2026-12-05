@@ -1,0 +1,40 @@
+plugins { id "com.android.application" }
+
+// URL of the GitHub Pages site; the workflow passes -PappUrl=...
+def appUrl = project.findProperty("appUrl") ?: "https://example.github.io/snowcast/"
+
+android {
+    namespace "app.snowcast"
+    compileSdk 35
+
+    defaultConfig {
+        applicationId "app.snowcast"
+        minSdk 26
+        targetSdk 35
+        versionCode 1
+        versionName "1.0"
+        buildConfigField "String", "APP_URL", "\"${appUrl}\""
+    }
+    buildFeatures { buildConfig true }
+
+    // A fixed key so updated APKs install over the old one. It only signs this
+    // personal sideloaded app; replace it if you ever publish the app.
+    signingConfigs {
+        release {
+            storeFile file("snowcast.jks")
+            storePassword "snowcast"
+            keyAlias "snowcast"
+            keyPassword "snowcast"
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.release
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
