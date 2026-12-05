@@ -2,6 +2,10 @@ plugins { id "com.android.application" }
 
 // URL of the GitHub Pages site; the workflow passes -PappUrl=...
 def appUrl = project.findProperty("appUrl") ?: "https://example.github.io/snowcast/"
+// Where the app looks for updates (release assets version.json and snowcast.apk)
+def updateUrl = project.findProperty("updateUrl") ?: "https://github.com/example/snowcast/releases/download/app/"
+// The workflow passes its run number, so every build is newer than the last
+def buildNumber = (project.findProperty("versionCode") ?: "1").toInteger()
 
 android {
     namespace "app.snowcast"
@@ -11,9 +15,10 @@ android {
         applicationId "app.snowcast"
         minSdk 26
         targetSdk 35
-        versionCode 1
-        versionName "1.0"
+        versionCode buildNumber
+        versionName "1.${buildNumber}"
         buildConfigField "String", "APP_URL", "\"${appUrl}\""
+        buildConfigField "String", "UPDATE_URL", "\"${updateUrl}\""
     }
     buildFeatures { buildConfig true }
 
