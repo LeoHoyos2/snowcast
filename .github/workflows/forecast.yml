@@ -57,8 +57,14 @@ jobs:
       - name: Download forecast and render maps
         working-directory: pipeline
         run: |
+          # COSMO GRIB definitions (needed for the MeteoSwiss ICON-CH fields), if installed
+          cosmo=$(python -c "import eccodes, eccodes_cosmo_resources as r; print(r.get_definitions_path() + ':' + eccodes.codes_definition_path())" 2>/dev/null || true)
           for i in 1 2 3; do
-            python snowcast.py --out ../site/data && break
+            if [ "$i" = 1 ] && [ -n "$cosmo" ]; then
+              GRIB_DEFINITION_PATH="$cosmo" python snowcast.py --out ../site/data && break
+            else
+              python snowcast.py --out ../site/data && break  # retries without COSMO definitions
+            fi
             echo "Attempt $i failed, waiting 10 minutes"; sleep 600
           done
           test -f ../site/data/index.json
