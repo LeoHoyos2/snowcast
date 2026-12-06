@@ -60,10 +60,10 @@ const save = () => { try { localStorage.setItem("snowcast", JSON.stringify(state
 
 const $ = (id) => document.getElementById(id);
 const src = (k = state.kind, r = state.region, d = state.day) =>
-  `data/${r}/${k}_${String(d).padStart(2, "0")}.${idx.ext || "png"}?v=${encodeURIComponent(idx.run)}`;
+  `data/${r}/${k}_${String(d).padStart(2, "0")}.${idx.ext || "png"}?v=${encodeURIComponent(idx.generated || idx.run)}`;
 
 const thumb = (d) =>
-  `data/${state.region}/t_${state.kind}_${String(d).padStart(2, "0")}.${idx.ext || "png"}?v=${encodeURIComponent(idx.run)}`;
+  `data/${state.region}/t_${state.kind}_${String(d).padStart(2, "0")}.${idx.ext || "png"}?v=${encodeURIComponent(idx.generated || idx.run)}`;
 
 function chips(el, items, current, onPick) {
   el.innerHTML = "";
