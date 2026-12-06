@@ -5,6 +5,9 @@ RESOLUTION = "0p1"
 FALLBACK_RESOLUTION = "0p25"
 SOURCE = "ecmwf"  # or "aws", "azure", "google" (mirrors)
 
+# Use MeteoSwiss ICON-CH1/CH2 precipitation for the first days where available (see regional.py)
+USE_REGIONAL_MODELS = True
+
 MAX_DAYS = 10  # how many forecast days to render
 STEP_HOURS = 6  # time resolution used to split precipitation into snow and rain
 

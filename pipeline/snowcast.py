@@ -165,7 +165,7 @@ class Fine:
         return it(self.pts).reshape(self.shape).astype(np.float32)
 
 
-def compute(f: dict, run: dt.datetime, dem=None) -> dict:
+def compute(f: dict, run: dt.datetime, dem=None, regional=None) -> dict:
     """Per day on the fine grid: fresh snow (cm), rain (mm), totals, snow depth (cm)."""
     b, days = boundary_steps(run)
     steps = all_steps(run)
@@ -174,6 +174,30 @@ def compute(f: dict, run: dt.datetime, dem=None) -> dict:
     zs_f = fine(f["zs"].values)
     z = fine.dem if fine.dem is not None else zs_f
     gain = np.clip(1 + config.OROGRAPHIC_GAIN * (z - zs_f) / 1000, 0.6, 1.8)
+    if regional is None:
+        regional = []
+        if config.USE_REGIONAL_MODELS:
+            import regional as reg
+            regional = reg.fetch_all(run, steps, fine.lons, fine.lats)
+
+    def best_precip(a, c, p_coarse):
+        """Interval precipitation on the fine grid: highest-priority model that covers it."""
+        out = fine(p_coarse) * gain
+        used = set()
+        filled = np.zeros(fine.shape, bool)
+        for src in regional:
+            la, lc = a + src["offset"], c + src["offset"]
+            if la < 0 or la not in src["tp"] or lc not in src["tp"]:
+                continue
+            m = src["valid"] & ~filled
+            if not m.any():
+                continue
+            out = np.where(m, np.clip(src["tp"][lc] - src["tp"][la], 0, None), out)
+            filled |= m
+            used.add(src["name"])
+        if not filled.all():
+            used.add("ECMWF IFS")
+        return out, used
 
     def tp(s):
         return np.zeros(f["tp"].shape[-2:], np.float32) if s == 0 and 0 not in f["tp"].step else \
@@ -183,7 +207,7 @@ def compute(f: dict, run: dt.datetime, dem=None) -> dict:
         return freezing_level(f["zs"].values, *(f[k].sel(step=s).values for k in
                                                 ("t2", "z850", "t850", "z700", "t700")))
 
-    out = {"days": [], "fresh": [], "rain": [], "accum": [], "accum_rain": [], "depth": [],
+    out = {"sources": [], "days": [], "fresh": [], "rain": [], "accum": [], "accum_rain": [], "depth": [],
            "lons": fine.lons, "lats": fine.lats, "dem": z}
     acc_snow = np.zeros(fine.shape, np.float32)
     acc_rain = np.zeros(fine.shape, np.float32)
@@ -196,15 +220,17 @@ def compute(f: dict, run: dt.datetime, dem=None) -> dict:
             break
         snow = np.zeros(fine.shape, np.float32)
         rain = np.zeros(fine.shape, np.float32)
+        day_src = set()
         for a, c in zip(inner, inner[1:]):
             p = np.clip(tp(c) - tp(a), 0, None) * 1000.0  # mm
-            if p.max() < 0.05:
+            pf, used = best_precip(a, c, p)
+            day_src |= used
+            if pf.max() < 0.05:
                 continue
             for s in (a, c):
                 if s not in fl_cache:
                     fl_cache[s] = fl(s)
             sl = fine((fl_cache[a] + fl_cache[c]) / 2) - config.SNOWLINE_BELOW_FREEZING
-            pf = fine(p) * gain
             frac = np.clip((z - (sl - config.SNOWLINE_WIDTH / 2)) / config.SNOWLINE_WIDTH, 0, 1)
             ratio = config.SNOW_RATIO + (config.SNOW_RATIO_HIGH - config.SNOW_RATIO) * \
                 np.clip((z - sl) / 1500, 0, 1)
@@ -213,6 +239,7 @@ def compute(f: dict, run: dt.datetime, dem=None) -> dict:
         acc_snow += snow
         acc_rain += rain
         out["days"].append(day)
+        out["sources"].append(sorted(day_src, key=lambda n: (n.startswith("ECMWF"), n)))
         out["fresh"].append(snow)
         out["rain"].append(rain)
         out["accum"].append(acc_snow.copy())
@@ -294,6 +321,18 @@ def compose(data, kind, i, sl):
     return np.clip(rgb, 0, 1)
 
 
+def source_line(data, kind, i):
+    days = range(0, i + 1) if kind == "accum" else [i]
+    names = []
+    for d in days:
+        for n in data.get("sources", [[]] * (i + 1))[d]:
+            if n not in names:
+                names.append(n)
+    names = names or ["ECMWF IFS"]
+    data_txt = " + ".join(names)
+    return f"{data_txt} (open data), downscaled · Terrain: Copernicus DEM"
+
+
 def render(data, kind, i, region, subtitle, path):
     lon0, lat0, lon1, lat1 = region["bbox"]
     lons, lats = data["lons"], data["lats"]
@@ -353,7 +392,7 @@ def render(data, kind, i, region, subtitle, path):
                      color="#333", va="top")
         fig.text(rx + 0.25, 0.3 / (map_h + foot), "mm", fontsize=7.5, color="#333", va="top")
     fig.text(0.97, 0.1 / (map_h + foot),
-             "ECMWF open data (CC-BY-4.0), downscaled · Terrain: Copernicus DEM",
+             source_line(data, kind, i),
              fontsize=6, color="#888", ha="right")
     path.parent.mkdir(parents=True, exist_ok=True)
     buf = io.BytesIO()
@@ -395,7 +434,7 @@ def build_site(data: dict, run: dt.datetime, resol: str, out: Path):
                 else:
                     sub = day.strftime("%a %d %b")
                 hours = (dt.datetime.combine(day, dt.time(), UTC) + dt.timedelta(days=1) - run)
-                sub += f"  ·  ECMWF {run:%d %b %Hz} +{int(hours.total_seconds() // 3600)}h"
+                sub += f"  ·  run {run:%d %b %Hz} +{int(hours.total_seconds() // 3600)}h"
                 render(data, kind, i, region, sub, tmp / key / f"{kind}_{i:02d}.webp")
                 thumbnail(data, kind, i, region, tmp / key / f"t_{kind}_{i:02d}.webp")
         log.info("Rendered region %s", key)
@@ -407,6 +446,7 @@ def build_site(data: dict, run: dt.datetime, resol: str, out: Path):
         "kinds": kinds,
         "ext": "webp",
         "thumbs": True,
+        "sources": data.get("sources", []),
         "regions": [{"key": k, "name": r["name"]} for k, r in config.REGIONS.items()],
     }
     (tmp / "index.json").write_text(json.dumps(index, indent=1))
