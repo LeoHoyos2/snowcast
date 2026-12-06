@@ -52,6 +52,155 @@
 const KIND_LABEL = { fresh: "Fresh", accum: "Total", depth: "Snow depth" };
 const state = { kind: "fresh", region: null, day: 0 };
 let idx = null;
+let minDay = 0;  // first day that is not in the past
+const localToday = () => { const n = new Date(); return new Date(n - n.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
+
+try { Object.assign(state, JSON.parse(localStorage.getItem("snowcast") || "{}")); } catch (e) {}
+const save = () => { try { localStorage.setItem("snowcast", JSON.stringify(state)); } catch (e) {} };
+
+const $ = (id) => document.getElementById(id);
+const src = (k = state.kind, r = state.region, d = state.day) =>
+  `data/${r}/${k}_${String(d).padStart(2, "0")}.${idx.ext || "png"}?v=${encodeURIComponent(idx.run)}`;
+
+const thumb = (d) =>
+  `data/${state.region}/t_${state.kind}_${String(d).padStart(2, "0")}.${idx.ext || "png"}?v=${encodeURIComponent(idx.run)}`;
+
+function chips(el, items, current, onPick) {
+  el.innerHTML = "";
+  for (const it of items) {
+    const b = document.createElement("button");
+    b.innerHTML = it.html ?? it.label;
+    if (it.key === current) b.className = "on";
+    b.onclick = () => onPick(it.key);
+    el.appendChild(b);
+  }
+}
+
+function draw() {
+  chips($("kinds"), idx.kinds.map(k => ({ key: k, label: KIND_LABEL[k] || k })), state.kind,
+        k => { state.kind = k; draw(); });
+  chips($("regions"), idx.regions.map(r => ({ key: r.key, label: r.name })), state.region,
+        r => { state.region = r; draw(); });
+  const fmt = new Intl.DateTimeFormat(undefined, { weekday: "short" });
+  const fmtD = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short" });
+  const today = localToday();
+  chips($("days"), idx.days.map((d, i) => ({ d, i })).filter(x => x.i >= minDay).map(({ d, i }) => {
+    const dt = new Date(d + "T12:00:00Z");
+    const label = `${d === today ? "Today" : fmt.format(dt)}<small>${fmtD.format(dt)}</small>`;
+    const th = idx.thumbs ? `<img loading="lazy" alt="" src="${thumb(i)}">` : "";
+    return { key: i, html: th + label };
+  }), state.day, d => { state.day = d; draw(); });
+  $("days").classList.toggle("thumbs", !!idx.thumbs);
+  document.documentElement.style.setProperty("--daysh", $("days").offsetHeight + 10 + "px");
+  $("days").children[state.day - minDay]?.scrollIntoView({ inline: "center", block: "nearest" });
+  $("map").src = src();
+  // warm the cache for neighbouring days
+  for (const d of [state.day - 1, state.day + 1]) if (d >= minDay && d < idx.days.length) new Image().src = src(state.kind, state.region, d);
+  save();
+}
+
+// swipe left/right on the map to change day
+let x0 = null;
+$("mapwrap").addEventListener("touchstart", e => { x0 = e.touches.length === 1 ? e.touches[0].clientX : null; }, { passive: true });
+$("mapwrap").addEventListener("touchend", e => {
+  if (x0 === null || window.visualViewport?.scale > 1.05) return;
+  const dx = e.changedTouches[0].clientX - x0;
+  if (Math.abs(dx) > 60) {
+    state.day = Math.max(minDay, Math.min(idx.days.length - 1, state.day + (dx < 0 ? 1 : -1)));
+    draw();
+  }
+}, { passive: true });
+
+async function load() {
+  try {
+    const r = await fetch("data/index.json", { cache: "no-store" });
+    idx = await r.json();
+  } catch (e) {
+    $("mapwrap").innerHTML = '<div class="msg">No forecast available yet (offline or first run pending).</div>';
+    return;
+  }
+  // today = first day in the forecast that is not in the past
+  const today = localToday();
+  const first = Math.max(0, idx.days.findIndex(d => d >= today));
+  minDay = first;
+  if (!idx.regions.some(r => r.key === state.region)) state.region = idx.regions[0].key;
+  if (!idx.kinds.includes(state.kind)) state.kind = idx.kinds[0];
+  if (state.lastRun !== idx.run) { state.day = first; state.lastRun = idx.run; }
+  state.day = Math.max(minDay, Math.min(state.day, idx.days.length - 1));
+  const run = new Date(idx.run);
+  $("info").textContent = `ECMWF IFS ${idx.resolution.replace("0p", "0.")}°, downscaled to ~500 m terrain · run ${run.toLocaleString(undefined,
+    { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "UTC" })} UTC · ` +
+    `updated ${new Date(idx.generated).toLocaleString()}`;
+  const gh = location.hostname.match(/^([^.]+)\.github\.io$/);
+  if (gh && !navigator.userAgent.includes("wv")) {
+    const repo = location.pathname.split("/").filter(Boolean)[0];
+    $("info").insertAdjacentHTML("beforeend",
+      ` · <a style="color:var(--accent)" href="https://github.com/${gh[1]}/${repo}/releases/tag/app">Android app</a>`);
+  }
+  draw();
+}
+
+load();
+document.addEventListener("visibilitychange", () => { if (!document.hidden) load(); });
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+</script>
+<script data-goatcounter="https://snowcast-leo.goatcounter.com/count" async src="https://gc.zgo.at/count.js"></script>
+</body>
+</html>
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#16324f">
+<title>Snowcast</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<style>
+  :root { --bg:#0f2236; --panel:#16324f; --ink:#eef4fa; --mute:#9fb3c8; --accent:#7cc4ff; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html,body { margin:0; background:var(--bg); color:var(--ink);
+    font:15px/1.35 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
+  header { position:sticky; top:0; z-index:5; background:var(--panel);
+    padding:calc(env(safe-area-inset-top) + 8px) 10px 8px; }
+  .row { display:flex; gap:6px; overflow-x:auto; scrollbar-width:none; }
+  .row::-webkit-scrollbar { display:none; }
+  .row + .row { margin-top:8px; }
+  button { font:inherit; color:var(--ink); background:transparent; border:1px solid #2f5478;
+    border-radius:999px; padding:6px 12px; white-space:nowrap; cursor:pointer; }
+  button.on { background:var(--accent); border-color:var(--accent); color:#06223b; font-weight:600; }
+  #kinds button { flex:1; }
+  main { padding:8px 0 calc(env(safe-area-inset-bottom) + var(--daysh, 90px)); }
+  #mapwrap { width:100%; overflow:auto; touch-action:pan-x pan-y pinch-zoom; background:#fff; }
+  #map { display:block; width:100%; height:auto; }
+  #days { padding:10px; position:fixed; left:0; right:0; bottom:0; background:var(--panel);
+    padding-bottom:calc(env(safe-area-inset-bottom) + 10px); }
+  #days button { display:flex; flex-direction:column; align-items:center; border-radius:12px;
+    padding:6px 10px; min-width:56px; line-height:1.15; }
+  #days small { color:var(--mute); font-size:12px; }
+  #days img { display:block; width:92px; height:auto; border-radius:6px; margin:2px 0 4px;
+    background:#e9e8e3; }
+  #days.thumbs button { padding:4px 4px 6px; }
+  #days button.on small { color:#06223b; }
+  footer { color:var(--mute); font-size:12px; padding:10px 12px 14px; }
+  .msg { padding:40px 16px; text-align:center; color:var(--mute); }
+</style>
+</head>
+<body>
+<header>
+  <div class="row" id="kinds"></div>
+  <div class="row" id="regions"></div>
+</header>
+<main>
+  <div id="mapwrap"><img id="map" alt="Snow forecast map"></div>
+  <footer id="info"></footer>
+</main>
+<nav class="row" id="days"></nav>
+
+<script>
+const KIND_LABEL = { fresh: "Fresh", accum: "Total", depth: "Snow depth" };
+const state = { kind: "fresh", region: null, day: 0 };
+let idx = null;
 
 try { Object.assign(state, JSON.parse(localStorage.getItem("snowcast") || "{}")); } catch (e) {}
 const save = () => { try { localStorage.setItem("snowcast", JSON.stringify(state)); } catch (e) {} };
