@@ -38,11 +38,6 @@ jobs:
       - name: Install
         run: pip install -r pipeline/requirements.txt
 
-      # Optional: MeteoSwiss ICON-CH reader (not on PyPI). If it fails, the maps use ECMWF only.
-      - name: Install MeteoSwiss reader
-        continue-on-error: true
-        run: pip install "git+https://github.com/MeteoSwiss/meteodata-lab.git" eccodes-cosmo-resources-python
-
       # High-resolution terrain (Copernicus DEM), built once and then cached
       - uses: actions/cache@v4
         id: dem
@@ -57,14 +52,8 @@ jobs:
       - name: Download forecast and render maps
         working-directory: pipeline
         run: |
-          # COSMO GRIB definitions (needed for the MeteoSwiss ICON-CH fields), if installed
-          cosmo=$(python -c "import eccodes, eccodes_cosmo_resources as r; print(r.get_definitions_path() + ':' + eccodes.codes_definition_path())" 2>/dev/null || true)
           for i in 1 2 3; do
-            if [ "$i" = 1 ] && [ -n "$cosmo" ]; then
-              GRIB_DEFINITION_PATH="$cosmo" python snowcast.py --out ../site/data && break
-            else
-              python snowcast.py --out ../site/data && break  # retries without COSMO definitions
-            fi
+            python snowcast.py --out ../site/data && break
             echo "Attempt $i failed, waiting 10 minutes"; sleep 600
           done
           test -f ../site/data/index.json
