@@ -81,6 +81,9 @@ def fetch(model: dict, ecmwf_run: dt.datetime, steps: list[int], fine_lons, fine
             last = _get(model["collection"], run, leads[-1])
         except Exception as e:  # run not (fully) published yet
             log.info("%s %s not available (%s: %s)", model["key"], run, type(e).__name__, str(e)[:160])
+            if back == 0:
+                import traceback
+                log.info("details:\n%s", traceback.format_exc()[-2500:])
             continue
         try:
             return _build(model, run, offset, leads, last, fine_lons, fine_lats)
