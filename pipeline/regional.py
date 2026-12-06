@@ -80,7 +80,7 @@ def fetch(model: dict, ecmwf_run: dt.datetime, steps: list[int], fine_lons, fine
         try:
             last = _get(model["collection"], run, leads[-1])
         except Exception as e:  # run not (fully) published yet
-            log.info("%s %s not available (%s)", model["key"], run, str(e)[:120])
+            log.info("%s %s not available (%s: %s)", model["key"], run, type(e).__name__, str(e)[:160])
             continue
         try:
             return _build(model, run, offset, leads, last, fine_lons, fine_lats)
@@ -120,7 +120,32 @@ def _build(model, run, offset, leads, last, fine_lons, fine_lats):
     return {"name": model["name"], "run": run, "offset": offset, "tp": tp, "valid": valid}
 
 
+def _cosmo_definitions():
+    """Put the COSMO GRIB definitions in front (ICON-CH fields need them). Returns a restore fn."""
+    try:
+        import eccodes
+        import eccodes_cosmo_resources
+
+        orig = eccodes.codes_definition_path()
+        eccodes.codes_set_definitions_path(eccodes_cosmo_resources.get_definitions_path() + ":" + orig)
+        log.info("COSMO GRIB definitions enabled")
+        return lambda: eccodes.codes_set_definitions_path(orig)
+    except Exception as e:
+        log.info("COSMO GRIB definitions not available (%s)", e)
+        return lambda: None
+
+
 def fetch_all(ecmwf_run, steps, fine_lons, fine_lats) -> list[dict]:
+    out = []
+    restore = _cosmo_definitions()
+    try:
+        out = _fetch_models(ecmwf_run, steps, fine_lons, fine_lats)
+    finally:
+        restore()  # ECMWF fields are decoded with the standard definitions
+    return out
+
+
+def _fetch_models(ecmwf_run, steps, fine_lons, fine_lats) -> list[dict]:
     out = []
     for m in MODELS:
         try:
