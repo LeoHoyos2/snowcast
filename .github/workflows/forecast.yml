@@ -41,7 +41,7 @@ jobs:
       # Optional: MeteoSwiss ICON-CH reader (not on PyPI). If it fails, the maps use ECMWF only.
       - name: Install MeteoSwiss reader
         continue-on-error: true
-        run: pip install "git+https://github.com/MeteoSwiss/meteodata-lab.git"
+        run: pip install "git+https://github.com/MeteoSwiss/meteodata-lab.git" eccodes-cosmo-resources-python
 
       # High-resolution terrain (Copernicus DEM), built once and then cached
       - uses: actions/cache@v4
