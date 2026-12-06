@@ -29,6 +29,8 @@ MODELS = [
      "every": 6, "length": 120, "delay": 4.0},
 ]
 MAX_DIST_DEG = 0.06  # fine-grid points farther than this from a model cell are outside its domain
+EDGE_SKIP = 0.25     # degrees next to the domain edge that are ignored
+EDGE_BLEND = 0.5     # degrees over which the model fades in after that
 _tmp = Path(tempfile.mkdtemp(prefix="iconch-"))
 
 
@@ -190,6 +192,12 @@ def _build(sess, model, run, offset, leads, last_url, fine_lons, fine_lats):
     dist, idx = tree.query(np.stack([LO.ravel() * k, LA.ravel()], axis=-1), workers=-1)
     valid = (dist < MAX_DIST_DEG).reshape(LA.shape)
     idx = idx.reshape(LA.shape)
+    # Fade out towards the domain edge (the boundary zone of a regional model is unreliable):
+    # weight 0 within EDGE_SKIP of the edge, rising to 1 over EDGE_BLEND further inside.
+    from scipy.ndimage import distance_transform_edt
+    res = float(fine_lons[1] - fine_lons[0])
+    inside = distance_transform_edt(valid) * res  # degrees to the nearest point outside
+    weight = np.clip((inside - EDGE_SKIP) / EDGE_BLEND, 0, 1).astype(np.float32)
 
     def to_fine(v):
         if v.size != keep.size:
@@ -208,7 +216,8 @@ def _build(sess, model, run, offset, leads, last_url, fine_lons, fine_lats):
     mx = max(float(a.max()) for a in tp.values())
     log.info("%s run %s: %d cells, %.0f%% of the map covered, leads %s, max %.0f mm",
              model["key"], run, keep.sum(), 100 * valid.mean(), leads, mx)
-    return {"name": model["name"], "run": run, "offset": offset, "tp": tp, "valid": valid}
+    return {"name": model["name"], "run": run, "offset": offset, "tp": tp, "valid": weight > 0,
+            "weight": weight}
 
 
 def fetch_all(ecmwf_run, steps, fine_lons, fine_lats) -> list[dict]:

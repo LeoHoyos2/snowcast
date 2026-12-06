@@ -182,22 +182,23 @@ def compute(f: dict, run: dt.datetime, dem=None, regional=None) -> dict:
 
     def best_precip(a, c, p_coarse):
         """Interval precipitation on the fine grid: highest-priority model that covers it."""
-        out = fine(p_coarse) * gain
+        base = fine(p_coarse) * gain
+        out = np.zeros(fine.shape, np.float32)
+        left = np.ones(fine.shape, np.float32)  # share not yet taken by a higher-priority model
         used = set()
-        filled = np.zeros(fine.shape, bool)
         for src in regional:
             la, lc = a + src["offset"], c + src["offset"]
             if la < 0 or la not in src["tp"] or lc not in src["tp"]:
                 continue
-            m = src["valid"] & ~filled
-            if not m.any():
+            w = src.get("weight", src["valid"].astype(np.float32)) * left
+            if not (w > 0).any():
                 continue
-            out = np.where(m, np.clip(src["tp"][lc] - src["tp"][la], 0, None), out)
-            filled |= m
+            out += w * np.clip(src["tp"][lc] - src["tp"][la], 0, None)
+            left -= w
             used.add(src["name"])
-        if not filled.all():
+        if (left > 0.001).any():
             used.add("ECMWF IFS")
-        return out, used
+        return out + left * base, used
 
     def tp(s):
         return np.zeros(f["tp"].shape[-2:], np.float32) if s == 0 and 0 not in f["tp"].step else \
