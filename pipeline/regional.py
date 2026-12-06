@@ -124,28 +124,29 @@ def _field(path: Path) -> np.ndarray:
 def _cell_coords(path: Path, ncells: int):
     """Cell-centre lon/lat in degrees from the horizontal-constants file.
 
-    Picks the two fields with ncells values whose ranges look like Alpine latitudes / longitudes
-    (radians or degrees), or uses the CLAT/CLON names when ecCodes knows them.
+    CLAT/CLON are WMO GRIB2 parameters discipline 0, category 191, numbers 1 (latitude) and
+    2 (longitude), so standard ecCodes finds them without the COSMO definitions.
     """
     msgs = [(v, i) for v, i in _messages(path) if v.size == ncells]
-    named = {str(i.get("shortName", "")).upper(): v for v, i in msgs}
-    if "CLAT" in named and "CLON" in named:
-        lat, lon = named["CLAT"], named["CLON"]
-    else:
-        lat = lon = None
-        for v, _ in msgs:
-            lo, hi = np.nanmin(v), np.nanmax(v)
-            if lat is None and ((0.6 < lo and hi < 0.95) or (38 < lo and hi < 55)):
-                lat = v
-            elif lon is None and ((-0.2 < lo and hi < 0.5 and hi - lo > 0.1 and hi < 0.9)
-                                  or (-10 < lo and hi < 25 and hi - lo > 5)):
-                lon = v
-        if lat is None or lon is None:
-            ranges = [(round(float(np.nanmin(v)), 3), round(float(np.nanmax(v)), 3), i.get("shortName"))
-                      for v, i in msgs]
-            raise RuntimeError(f"could not identify CLAT/CLON among {ranges}")
+    desc = [(i.get("shortName"), i.get("discipline"), i.get("parameterCategory"), i.get("parameterNumber"),
+             round(float(np.nanmin(v)), 3), round(float(np.nanmax(v)), 3)) for v, i in msgs]
+    log.info("horizontal constants: %s", desc)
+
+    def pick(num, name):
+        for v, i in msgs:
+            if str(i.get("shortName", "")).upper() == name:
+                return v
+        for v, i in msgs:
+            if (i.get("discipline"), i.get("parameterCategory"), i.get("parameterNumber")) == (0, 191, num):
+                return v
+        return None
+
+    lat, lon = pick(1, "CLAT"), pick(2, "CLON")
+    if lat is None or lon is None:
+        raise RuntimeError(f"could not identify CLAT/CLON among {desc}")
     if np.nanmax(np.abs(lat)) < 3.2:  # radians
         lat, lon = np.rad2deg(lat), np.rad2deg(lon)
+    log.info("cells: lat %.2f..%.2f, lon %.2f..%.2f", np.nanmin(lat), np.nanmax(lat), np.nanmin(lon), np.nanmax(lon))
     return lon, lat
 
 
@@ -213,6 +214,8 @@ def _build(sess, model, run, offset, leads, last_url, fine_lons, fine_lats):
         if not url:
             raise RuntimeError(f"lead {h} h missing")
         tp[h] = to_fine(_field(_download(sess, url, f"{tag}-{h}.grib2")))
+    if valid.mean() < 0.15:
+        raise RuntimeError(f"only {100 * valid.mean():.0f}% of the map covered, coordinates look wrong")
     mx = max(float(a.max()) for a in tp.values())
     log.info("%s run %s: %d cells, %.0f%% of the map covered, leads %s, max %.0f mm",
              model["key"], run, keep.sum(), 100 * valid.mean(), leads, mx)
